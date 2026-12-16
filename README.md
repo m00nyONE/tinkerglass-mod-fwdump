@@ -59,16 +59,6 @@ Dump) has the details. One dump runs at a time; another press while it runs is i
 The dump contains DJI's firmware and, from `/data`, your goggles' own settings, pairings and
 keys: keep it to yourself, and never commit any of it to this repository (AGENTS.md).
 
-## Test
-
-```sh
-./tg dev build --only=fwdump
-./tg dev push fwdump          # RAM install; the buttons are on its page
-./tg logs --mod=fwdump
-pnpm test                     # mods/fwdump/test: needs Linux and cc (./tg dev test elsewhere)
-```
-
-
 ## Developing and testing locally
 
 Clone the [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) platform repository (requires Node ≥ 24, pnpm, and Android NDK r25+) and place your mod checkout under `mods-external/`:
@@ -82,9 +72,10 @@ cd tinkerglass && pnpm install
 External checkouts in `mods-external/` are picked up automatically regardless of `maturity`:
 
 ```sh
-./tg dev build                     # compile platform + local mods in mods-external/
-./tg dev push <your_id>            # RAM install on the goggles (gone after a reboot)
-./tg logs -f --mod <your_id>       # follow your mod's logs
+pnpm test                     # mods/fwdump/test: needs Linux and cc (./tg dev test elsewhere)
+./tg dev build --only=fwdump                    # compile platform + local mods in mods-external/
+./tg dev push fwdump            # RAM install on the goggles (gone after a reboot)
+./tg logs -f --mod fwdump       # follow your mod's logs
 ./tg web                           # local web app with live rebuilds of mods-external/
 ```
 
