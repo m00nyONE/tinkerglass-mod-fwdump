@@ -131,8 +131,9 @@ static int entry(tar_t *t, const char *fs, const char *arc, const struct stat *s
     t->paxlen = 0;
     if (strlen(name) >= sizeof ((tar_hdr *)0)->name) pax_add(t, "path", name, strlen(name));
     if (link && strlen(link) >= sizeof ((tar_hdr *)0)->linkname) pax_add(t, "linkpath", link, strlen(link));
-    char label[256];
+    char label[1024];
     ssize_t ln = lgetxattr(fs, "security.selinux", label, sizeof label);
+    if (ln < 0 && errno == ERANGE) fw_log("%s: the SELinux label is too long, left out", fs);
     while (ln > 0 && !label[ln - 1]) ln--;
     if (ln > 0) pax_add(t, "SCHILY.xattr.security.selinux", label, (size_t)ln);
     if (t->paxlen) {
