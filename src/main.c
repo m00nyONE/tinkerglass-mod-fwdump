@@ -198,8 +198,11 @@ static void remove_leftovers(const char *dir) {
         if (e->d_name[0] != '.' || nl <= sl + 1 || strcmp(e->d_name + nl - sl, TG_DUMP_PARTIAL)) continue;
         char path[PATH_MAX];
         if (fw_join(path, sizeof path, dir, e->d_name) < 0) continue;
+        struct stat st;
         fw_log("removing the leftover %s", path);
-        remove_folder(path);
+        /* a link is unlinked, never followed into */
+        if (fstatat(dirfd(d), e->d_name, &st, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(st.st_mode)) remove_folder(path);
+        else if (unlinkat(dirfd(d), e->d_name, 0) < 0) fw_log("cannot remove %s: %s", path, strerror(errno));
     }
     closedir(d);
 }
