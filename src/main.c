@@ -429,8 +429,8 @@ int main(int argc, char **argv) {
     struct statfs fs;
     char need[24], have[24];
     uint64_t avail = statfs(sd, &fs) == 0 ? (uint64_t)fs.f_bavail * (uint64_t)fs.f_bsize : 0;
-    /* a tar holds a little more than the data: headers, and blocks of 512 */
-    uint64_t want = g_total + g_total / 50 + ((uint64_t)TG_DUMP_RESERVE_MB << 20);
+    /* a tar holds a little more than the data: headers, and blocks of 512; an image is exact */
+    uint64_t want = g_total + (raw ? 0 : g_total / 50) + ((uint64_t)TG_DUMP_RESERVE_MB << 20);
     human(need, sizeof need, want);
     human(have, sizeof have, avail);
     if (avail < want) {
