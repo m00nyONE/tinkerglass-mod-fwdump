@@ -336,12 +336,21 @@ static int sources(fw_source *out, int max, int raw, const char *sd, int *off) {
     return c.n;
 }
 
-/* "/" → root.img, "/system" → system.img */
-static void image_name(const fw_source *s, char *out, size_t n) {
+/* "/" → root.img, "/system" → system.img; a name taken by an earlier source (/a/b and /a_b) gets -2, -3 */
+static void image_name(const fw_source *s, char used[][64], int i, char *out, size_t n) {
+    char stem[40];
     const char *m = s->mnt[1] ? s->mnt + 1 : "root";
     size_t k = 0;
-    for (; *m && k + 5 < n; m++) out[k++] = *m == '/' ? '_' : *m;
-    snprintf(out + k, n - k, ".img");
+    for (; *m && k + 1 < sizeof stem; m++) stem[k++] = *m == '/' ? '_' : *m;
+    stem[k] = 0;
+    snprintf(out, n, "%s.img", stem);
+    for (int j = 0, c = 2; j < i;) {
+        if (strcmp(used[j], out)) j++;
+        else {
+            snprintf(out, n, "%s-%d.img", stem, c++);
+            j = 0;
+        }
+    }
 }
 
 static void write_info(const char *dir, const char *kind, const char *when, const fw_source *src, int n) {
@@ -450,10 +459,10 @@ int main(int argc, char **argv) {
     uint64_t done = 0;
     int rc = 0, unreadable = 0;
     if (raw) {
+        static char used[TG_DUMP_MAX_SOURCES][64];
         for (int i = 0; i < n && !rc; i++) {
-            char file[64];
-            image_name(&src[i], file, sizeof file);
-            rc = fw_raw_dump(&src[i], work, file, &done);
+            image_name(&src[i], used, i, used[i], sizeof used[i]);
+            rc = fw_raw_dump(&src[i], work, used[i], &done);
         }
     } else rc = fw_tar_dump(src, n, work, "rootfs.tar", &done, &unreadable);
     if (!rc) write_info(work, kind, when, src, n);
