@@ -462,7 +462,10 @@ int main(int argc, char **argv) {
         snprintf(name, sizeof name, "%s-%d", base, i);
         if (fw_join(final, sizeof final, dir, name) < 0) rc = -1;
     }
-    if (!rc && (access(final, F_OK) == 0 || rename(work, final) < 0)) {
+    if (!rc && access(final, F_OK) == 0) {
+        fw_log("no free name for %s in %s", base, dir);
+        rc = -1;
+    } else if (!rc && rename(work, final) < 0) {
         fw_log("cannot rename %s to %s: %s", work, final, strerror(errno));
         rc = -1;
     }
