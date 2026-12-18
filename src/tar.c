@@ -221,9 +221,9 @@ static void walk(tar_t *t, char *fs, char *arc, dev_t root, int self) {
     closedir(d);
 }
 
-/* a mount point inside a filesystem stored before is in the archive already: its walk stored it
- * as an empty folder */
-static int stored_before(const fw_source *src, int i) {
+/* a mount point inside another source is in the archive as an empty folder, stored by that
+ * source's walk, wherever the mounts table lists the two */
+static int stored_by_parent(const fw_source *src, int n, int i) {
     char parent[PATH_MAX];
     struct stat st;
     snprintf(parent, sizeof parent, "%s", src[i].mnt);
@@ -231,8 +231,8 @@ static int stored_before(const fw_source *src, int i) {
     if (!slash || !slash[1]) return 0;
     slash[slash == parent ? 1 : 0] = 0;
     if (stat(parent, &st) < 0) return 0;
-    for (int j = 0; j < i; j++)
-        if (src[j].dev == st.st_dev) return 1;
+    for (int j = 0; j < n; j++)
+        if (j != i && src[j].dev == st.st_dev) return 1;
     return 0;
 }
 
@@ -248,7 +248,7 @@ int fw_tar_dump(const fw_source *src, int n, const char *dir, const char *file_n
             snprintf(fs, sizeof fs, "%s", src[i].mnt);
             /* "/" is "."; "/system" is "./system" */
             snprintf(arc, sizeof arc, ".%s", strcmp(src[i].mnt, "/") ? src[i].mnt : "");
-            walk(t, fs, arc, src[i].dev, !stored_before(src, i));
+            walk(t, fs, arc, src[i].dev, !stored_by_parent(src, n, i));
         }
         put(t, ZERO, sizeof ZERO);   /* the end: two empty blocks */
         if (t->fatal) fw_out_abort(&t->out);
