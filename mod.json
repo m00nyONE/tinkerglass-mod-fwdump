@@ -27,15 +27,40 @@
     "writes the dump/ folder on the SD card"
   ],
   "build": {
-    "preload": {
-      "src": [
-        "src/*.c"
-      ],
-      "cflags": [
-        "-U_FORTIFY_SOURCE"
-      ]
+    "bins": {
+      "fwdump": {
+        "src": [
+          "src/*.c"
+        ],
+        "cflags": [
+          "-Wall",
+          "-Wextra"
+        ]
+      }
     }
   },
+  "menu": [
+    {
+      "label": "rootFS",
+      "subtitle": "The files, as one tar archive",
+      "run": "fwdump",
+      "args": [
+        "rootfs"
+      ],
+      "priority": 200,
+      "kind": "action"
+    },
+    {
+      "label": "raw",
+      "subtitle": "Images of the block devices",
+      "run": "fwdump",
+      "args": [
+        "raw"
+      ],
+      "priority": 190,
+      "kind": "action"
+    }
+  ],
   "config": {
     "fs_root": {
       "type": "bool",
