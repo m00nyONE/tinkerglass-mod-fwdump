@@ -21,6 +21,7 @@ typedef struct {
 } tar_hdr;
 _Static_assert(sizeof(tar_hdr) == 512, "a tar block");
 
+/* a slot of the hard-link table (open addressing, a power of two long); arc NULL: empty */
 typedef struct { dev_t dev; ino_t ino; char *arc; } tar_link;
 
 typedef struct {
@@ -35,6 +36,26 @@ typedef struct {
 } tar_t;
 
 static const unsigned char ZERO[1024];
+
+/* the slot holding (dev, ino), or the empty one where it goes; the table is never full */
+static tar_link *link_slot(tar_link *tab, size_t cap, dev_t dev, ino_t ino) {
+    uint64_t h = ((uint64_t)ino * 0x9E3779B97F4A7C15ULL ^ (uint64_t)dev) * 0xC2B2AE3D27D4EB4FULL;
+    size_t i = (size_t)(h >> 32) & (cap - 1);
+    while (tab[i].arc && !(tab[i].dev == dev && tab[i].ino == ino)) i = (i + 1) & (cap - 1);
+    return &tab[i];
+}
+
+static int link_grow(tar_t *t) {
+    size_t cap = t->cap ? t->cap * 2 : 64;
+    tar_link *tab = calloc(cap, sizeof *tab);
+    if (!tab) return -1;
+    for (size_t i = 0; i < t->cap; i++)
+        if (t->links[i].arc) *link_slot(tab, cap, t->links[i].dev, t->links[i].ino) = t->links[i];
+    free(t->links);
+    t->links = tab;
+    t->cap = cap;
+    return 0;
+}
 
 /* octal, or base-256 where octal does not fit (GNU; read by every current tar) */
 static void num(char *f, size_t w, uint64_t v) {
@@ -127,23 +148,21 @@ static int entry(tar_t *t, const char *fs, const char *arc, const struct stat *s
 /* a regular file: a hard link to one already stored, or its bytes (a file that shrinks is padded
  * with zeros, one that grows is cut: the header has its size) */
 static void file(tar_t *t, const char *fs, const char *arc, const struct stat *st) {
-    if (st->st_nlink > 1) {
-        for (size_t i = 0; i < t->nlinks; i++)
-            if (t->links[i].dev == st->st_dev && t->links[i].ino == st->st_ino) {
-                entry(t, fs, arc, st, '1', 0, t->links[i].arc);
-                return;
-            }
+    if (st->st_nlink > 1 && t->cap) {
+        tar_link *l = link_slot(t->links, t->cap, st->st_dev, st->st_ino);
+        if (l->arc) {
+            entry(t, fs, arc, st, '1', 0, l->arc);
+            return;
+        }
     }
     int fd = open(fs, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
     if (fd < 0) { unreadable(t, fs, strerror(errno)); return; }
-    if (st->st_nlink > 1) {
-        if (t->nlinks == t->cap) {
-            size_t cap = t->cap ? t->cap * 2 : 64;
-            tar_link *l = realloc(t->links, cap * sizeof *l);
-            if (l) { t->links = l; t->cap = cap; }
+    if (st->st_nlink > 1 && (t->nlinks * 2 < t->cap || link_grow(t) == 0)) {
+        char *copy = strdup(arc);
+        if (copy) {
+            *link_slot(t->links, t->cap, st->st_dev, st->st_ino) = (tar_link){ st->st_dev, st->st_ino, copy };
+            t->nlinks++;
         }
-        char *copy = t->nlinks < t->cap ? strdup(arc) : NULL;
-        if (copy) t->links[t->nlinks++] = (tar_link){ st->st_dev, st->st_ino, copy };
     }
     uint64_t size = (uint64_t)st->st_size, left = size;
     if (entry(t, fs, arc, st, '0', size, NULL) < 0) { close(fd); return; }
@@ -236,7 +255,7 @@ int fw_tar_dump(const fw_source *src, int n, const char *dir, const char *file_n
         else rc = fw_out_close(&t->out);
     }
     *unreadable_out = t->unreadable;
-    for (size_t i = 0; i < t->nlinks; i++) free(t->links[i].arc);
+    for (size_t i = 0; i < t->cap; i++) free(t->links[i].arc);
     free(t->links);
     free(t->buf);
     free(t);
