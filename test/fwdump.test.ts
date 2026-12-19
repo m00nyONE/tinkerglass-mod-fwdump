@@ -1,5 +1,5 @@
 // The firmware dump program (mods/fwdump/src), built for the host with -DTG_HOST: the SD card
-// checks, the dump folder and its name, the tar of a tree, the raw copy split into parts and the kernel image.
+// checks, the dump folder and its name, the tar of a tree, the raw copy split into parts, the kernel image and the device tree.
 // The goggles' paths are moved into a temporary tree by environment (TG_DUMP_*).
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -65,9 +65,9 @@ function majmin(path: string): string {
   return `${major}:${minor}`;
 }
 
-test("the manifest is valid and has the three buttons", () => {
+test("the manifest is valid and has the four buttons", () => {
   const m = validateManifest(JSON.parse(readFileSync(resolve(HERE, "../mod.json"), "utf8")));
-  assert.deepEqual(m.menu?.map((x) => [x.label, x.args, x.kind]), [["rootFS", ["rootfs"], "action"], ["raw", ["raw"], "action"], ["kernel", ["kernel"], "action"]]);
+  assert.deepEqual(m.menu?.map((x) => [x.label, x.args, x.kind]), [["rootFS", ["rootfs"], "action"], ["raw", ["raw"], "action"], ["kernel", ["kernel"], "action"], ["dtb", ["dtb"], "action"]]);
 });
 
 test("a switch per filesystem in the settings, with the program's defaults (contract.json)", () => {
@@ -344,6 +344,48 @@ test("kernel: a range that touches reserved memory, or another release, is refus
     assert.equal(status(e).tone, "red");
     assert.match(readFileSync(join(e.run, contract.dump.log), "utf8"), why);
     assert.deepEqual(dumps(e), [], "nothing is left on the card");
+  }
+});
+
+/** A blob as dtc writes it: magic and total size big-endian, then filler up to the size. */
+function fdtBlob(size: number, magic = 0xd00dfeed): Buffer {
+  const b = Buffer.concat([Buffer.alloc(8), randomBytes(size - 8)]);
+  b.writeUInt32BE(magic, 0);
+  b.writeUInt32BE(size, 4);
+  return b;
+}
+
+test("dtb: the flattened blob of /sys/firmware/fdt, without what follows its size", () => {
+  const e = fake();
+  const blob = fdtBlob(5000);
+  writeFileSync(join(e.root, "fdt"), Buffer.concat([blob, Buffer.alloc(100, 7)]));
+  const r = run(e, "dtb", { TG_DUMP_FDT: join(e.root, "fdt") });
+  assert.equal(r.code, 0, r.stderr);
+  const dir = join(e.sd, contract.dump.dir, `${today()}_dtb`);
+  assert.deepEqual(readdirSync(dir).sort(), [contract.dtb.file, "info.txt"].sort());
+  assert.deepEqual(readFileSync(join(dir, contract.dtb.file)), blob);
+  assert.equal(status(e).value, "Saved");
+});
+
+test("dtb: no usable blob (missing, or not a device tree) stores the tree as a tar", () => {
+  const dt = join(TMP, `dt${seq++}`);
+  mkdirSync(join(dt, "memory"), { recursive: true });
+  writeFileSync(join(dt, "model"), "goggles\0");
+  writeFileSync(join(dt, "memory/reg"), Buffer.from([0, 0, 0, 1]));
+  const bad = join(TMP, `bad${seq++}`);
+  writeFileSync(bad, fdtBlob(64, 0xdeadbeef));
+  for (const fdt of [join(TMP, "no-such-fdt"), bad]) {
+    const e = fake();
+    const r = run(e, "dtb", { TG_DUMP_FDT: fdt, TG_DUMP_DT: dt });
+    assert.equal(r.code, 0, r.stderr);
+    const dir = join(e.sd, contract.dump.dir, `${today()}_dtb`);
+    assert.deepEqual(readdirSync(dir).sort(), [contract.dtb.tree_file, "info.txt"].sort());
+    const names = execFileSync("tar", ["-tf", join(dir, contract.dtb.tree_file)], { encoding: "utf8" }).trim().split("\n");
+    assert.ok(names.includes("./model") && names.includes("./memory/reg"), names.join(" "));
+    const out = join(e.root, "out");
+    mkdirSync(out);
+    execFileSync("tar", ["-xf", join(dir, contract.dtb.tree_file), "-C", out]);
+    assert.deepEqual(readFileSync(join(out, "memory/reg")), Buffer.from([0, 0, 0, 1]));
   }
 });
 

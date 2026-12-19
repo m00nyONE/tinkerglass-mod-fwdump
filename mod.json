@@ -8,8 +8,8 @@
   "id": "fwdump",
   "name": "Firmware Dump",
   "version": "1.1.0",
-  "summary": "Copies the goggles' filesystems (as files or raw images) and the running kernel to the SD card.",
-  "description": "Three buttons on its page (More → tinkerglass → Mods → Firmware Dump). kernel writes the running kernel's image (its code and read-only data, as it is in memory: plain, not the packed boot image) as kernel.bin. rootFS writes the files of the root and of every filesystem on the internal storage (system, vendor, data, …) as one tar archive (owners, modes and SELinux labels kept); raw writes an image of the block device under each of them, which a PC mounts as ext4. A switch per filesystem below them picks what is dumped (all on but /blackbox, DJI's logs of several GB, and /blackbox/upgrade). The internal media partition with the recordings and the SD card are always left out, and virtual filesystems (/proc, /sys, /dev) are never read. Each dump goes to dump/<date>_<kind>/ on the SD card, named after the goggles' date. It checks that an SD card is mounted and has room first, only reads the goggles' storage, and runs at low priority while the goggles stay usable. Files larger than the card's filesystem allows (4 GB on FAT32) are split into numbered parts: join them with cat. The dump holds your goggles' own settings, pairings and keys from /data: keep it private.",
+  "summary": "Copies the goggles' filesystems (as files or raw images), the running kernel and the device tree to the SD card.",
+  "description": "Four buttons on its page (More → tinkerglass → Mods → Firmware Dump). dtb writes the device tree the kernel runs with as dtb.bin (a flattened blob; devicetree.tar of the tree where the kernel does not export it). kernel writes the running kernel's image (its code and read-only data, as it is in memory: plain, not the packed boot image) as kernel.bin. rootFS writes the files of the root and of every filesystem on the internal storage (system, vendor, data, …) as one tar archive (owners, modes and SELinux labels kept); raw writes an image of the block device under each of them, which a PC mounts as ext4. A switch per filesystem below them picks what is dumped (all on but /blackbox, DJI's logs of several GB, and /blackbox/upgrade). The internal media partition with the recordings and the SD card are always left out, and virtual filesystems (/proc, /sys, /dev) are never read. Each dump goes to dump/<date>_<kind>/ on the SD card, named after the goggles' date. It checks that an SD card is mounted and has room first, only reads the goggles' storage, and runs at low priority while the goggles stay usable. Files larger than the card's filesystem allows (4 GB on FAT32) are split into numbered parts: join them with cat. The dump holds your goggles' own settings, pairings and keys from /data: keep it private.",
   "authors": [
     {
       "name": "m00nyONE",
@@ -25,6 +25,7 @@
   "capabilities": [
     "reads every filesystem on the internal storage but the media partition, and their block devices (read-only), /data included",
     "reads the running kernel's image and the VMCOREINFO note from physical memory (/dev/mem, read-only, only those ranges)",
+    "reads the device tree (/sys/firmware/fdt, else /proc/device-tree)",
     "writes the dump/ folder on the SD card"
   ],
   "build": {
@@ -69,6 +70,16 @@
         "kernel"
       ],
       "priority": 180,
+      "kind": "action"
+    },
+    {
+      "label": "dtb",
+      "subtitle": "The running device tree",
+      "run": "fwdump",
+      "args": [
+        "dtb"
+      ],
+      "priority": 170,
       "kind": "action"
     }
   ],
@@ -144,7 +155,7 @@
   "home": {
     "glyph": "devices",
     "idle": "Ready",
-    "hint": "Insert an SD card, then rootFS, raw or kernel",
+    "hint": "Insert an SD card, then rootFS, raw, kernel or dtb",
     "logs": [
       {
         "label": "Dump",
