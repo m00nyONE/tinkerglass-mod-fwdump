@@ -1,5 +1,5 @@
 // The firmware dump program (mods/fwdump/src), built for the host with -DTG_HOST: the SD card
-// checks, the dump folder and its name, the tar of a tree, the raw copy split into parts, the kernel image and the device tree.
+// checks, the dump folder and its name, the tar of a tree, the raw copy split into parts, the kernel image, the device tree and the runtime info.
 // The goggles' paths are moved into a temporary tree by environment (TG_DUMP_*).
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -65,9 +65,9 @@ function majmin(path: string): string {
   return `${major}:${minor}`;
 }
 
-test("the manifest is valid and has the four buttons", () => {
+test("the manifest is valid and has the five buttons", () => {
   const m = validateManifest(JSON.parse(readFileSync(resolve(HERE, "../mod.json"), "utf8")));
-  assert.deepEqual(m.menu?.map((x) => [x.label, x.args, x.kind]), [["rootFS", ["rootfs"], "action"], ["raw", ["raw"], "action"], ["kernel", ["kernel"], "action"], ["dtb", ["dtb"], "action"]]);
+  assert.deepEqual(m.menu?.map((x) => [x.label, x.args, x.kind]), [["rootFS", ["rootfs"], "action"], ["raw", ["raw"], "action"], ["kernel", ["kernel"], "action"], ["dtb", ["dtb"], "action"], ["info", ["info"], "action"]]);
 });
 
 test("a switch per filesystem in the settings, with the program's defaults (contract.json)", () => {
@@ -387,6 +387,37 @@ test("dtb: no usable blob (missing, or not a device tree) stores the tree as a t
     execFileSync("tar", ["-xf", join(dir, contract.dtb.tree_file), "-C", out]);
     assert.deepEqual(readFileSync(join(out, "memory/reg")), Buffer.from([0, 0, 0, 1]));
   }
+});
+
+test("info: one text file per command, and an index of them in info.txt", () => {
+  const e = fake();
+  const files = contract.info.files, cmds = contract.info.cmds;
+  assert.equal(files.length, cmds.length);
+  assert.equal(new Set(files).size, files.length, "every command has a file of its own");
+  const r = run(e, "info", { TG_DUMP_SHELL: "/bin/sh" });
+  assert.equal(r.code, 0, r.stderr);
+  const dir = join(e.sd, contract.dump.dir, `${today()}_info`);
+  assert.deepEqual(readdirSync(dir).sort(), [...files.map((f) => `${f}.txt`), "info.txt"].sort());
+  assert.match(readFileSync(join(dir, "uname.txt"), "utf8"), /^Linux /);
+  assert.equal(readFileSync(join(dir, "shell.txt"), "utf8").trim(), process.env.SHELL ?? "");
+  const index = readFileSync(join(dir, "info.txt"), "utf8");
+  assert.match(index, /^kind=info\n/);
+  assert.match(index, /^uname\.txt exit=0 cmd=uname -a$/m);
+  assert.match(status(e).detail, /^dump\/.*_info, /);
+});
+
+test("info: output goes to the file, stderr included, and a command that fails is counted", () => {
+  const e = fake();
+  const sh = join(e.root, "sh");
+  // a shell that fails every command after printing to both streams
+  writeFileSync(sh, "#!/bin/sh\necho out\necho err >&2\nexit 3\n", { mode: 0o755 });
+  const r = run(e, "info", { TG_DUMP_SHELL: sh });
+  assert.equal(r.code, 0, r.stderr);
+  const dir = join(e.sd, contract.dump.dir, `${today()}_info`);
+  assert.equal(readFileSync(join(dir, "id.txt"), "utf8"), "out\nerr\n");
+  assert.match(readFileSync(join(dir, "info.txt"), "utf8"), /^id\.txt exit=3 cmd=id$/m);
+  assert.equal(status(e).tone, "amber");
+  assert.match(status(e).detail, new RegExp(`, ${contract.info.files.length} command\\(s\\) failed$`));
 });
 
 test("one dump at a time: a second start leaves the running one's status alone", () => {
