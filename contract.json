@@ -38,5 +38,13 @@
     "image_max_mb": 32,
     "ranges_max": 64,
     "file": "kernel.bin"
+  },
+  "dtb": {
+    "$comment": "The device tree the kernel runs with. /sys/firmware/fdt is the flattened blob (a .dtb; decompile with dtc -I dtb -O dts); where the kernel does not export it, the unflattened tree under kernel.dt is stored as a tar instead. Both are read-only, and the blob must carry the FDT magic and a size that fits in what was read.",
+    "fdt": "/sys/firmware/fdt",
+    "file": "dtb.bin",
+    "tree_file": "devicetree.tar",
+    "max_mb": 8,
+    "estimate_kb": 1024
   }
 }

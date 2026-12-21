@@ -1,3 +1,7 @@
+# 1.2.0
+
+- Added the dtb button: dumps the running device tree to `dtb.bin` (`/sys/firmware/fdt`), or to `devicetree.tar` of `/proc/device-tree` where the kernel has no blob
+
 # 1.1.0
 
 - Added the kernel button: dumps the running kernel's image (code and read-only data) from physical memory to `kernel.bin`

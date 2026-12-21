@@ -18,6 +18,7 @@ typedef struct {
     char devname[64];        /* raw: the kernel's name of its block device (dm-0, mmcblk0p12) */
     char node[PATH_MAX];     /* raw: the device node read */
     uint64_t size;           /* raw: the device's size */
+    char arc[PATH_MAX];      /* rootFS: the name in the archive; empty: derived from mnt */
 } fw_source;
 
 /* An output file on the SD card that becomes <name>.000, .001, ... once its filesystem refuses to
@@ -54,6 +55,9 @@ typedef struct {
 } fw_kernel;
 int fw_kernel_plan(fw_kernel *k);
 int fw_kernel_dump(const fw_kernel *k, const char *dir, const char *file, uint64_t *done);
+
+/* dtb.c: the device tree as a flattened blob, else as a tar of its tree; file receives the name written */
+int fw_dtb_dump(const char *dir, uint64_t *done, int *unreadable, char *file, size_t n);
 
 /* tar.c: every source into one archive; *unreadable counts files that could not be read */
 int fw_tar_dump(const fw_source *src, int n, const char *dir, const char *file, uint64_t *done, int *unreadable);

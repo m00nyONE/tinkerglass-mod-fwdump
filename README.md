@@ -1,12 +1,13 @@
 # Firmware Dump (`fwdump`)
 
 Copies the goggles' filesystems to the SD card: the root and every filesystem on the internal
-storage, except the media partition with the recordings, and the running kernel. Its page
-(More → tinkerglass → Mods → Firmware Dump) has three buttons:
+storage, except the media partition with the recordings, the running kernel and the device tree. Its page
+(More → tinkerglass → Mods → Firmware Dump) has four buttons:
 
 | Button | Writes | Use |
 |---|---|---|
 | **rootFS** | `rootfs.tar`: the files of every source filesystem, each at its mount point (owners, modes, links, device nodes, SELinux labels as pax `SCHILY.xattr.security.selinux` records) | browse or diff files: `tar -xpf rootfs.tar` (GNU tar: add `--xattrs --selinux` for the labels) |
+| **dtb** | `dtb.bin`: the flattened device tree the kernel runs with (`/sys/firmware/fdt`); where the kernel does not export it, `devicetree.tar` of the unflattened tree in `/proc/device-tree` | `dtc -I dtb -O dts dtb.bin`; the tar holds one file per property (big-endian binary) |
 | **raw** | an image of the block device under each source filesystem, byte for byte (`<mount>.img`: `/system` → `system.img`, `/vendor` → `vendor.img`, `/data` → `data.img`) | mount on a PC: `mount -o ro,loop system.img /mnt` |
 | **kernel** | `kernel.bin`: the running kernel's code and read-only data (`_stext` up to `swapper_pg_dir`), as it is in memory | disassemble it (aarch64); `info.txt` has its physical address |
 
@@ -32,7 +33,7 @@ them), and if `/data` is encrypted its image holds encrypted files. **rootFS** r
 the mounted filesystem instead; a file that changes meanwhile is stored at its size when the
 dump reached it.
 
-Each dump goes to `dump/<YYYY-MM-DD>_<rootfs|raw|kernel>/` on the card (`-2`, `-3`, … when that
+Each dump goes to `dump/<YYYY-MM-DD>_<rootfs|raw|kernel|dtb>/` on the card (`-2`, `-3`, … when that
 name exists), named after the goggles' clock; `info.txt` next to it says what was read. A dump
 is written into a hidden `.<name>.partial` folder and renamed only when it is complete; the
 next dump removes what an interrupted one left.
@@ -46,6 +47,10 @@ decrypted, decompressed code with the boot-time patching (relocations, alternati
 byte for byte the image on flash, and without the header, `.init` and `.data`. The filesystem
 switches do not apply to it. Not yet validated on the goggles.
 
+**dtb** only reads `/sys/firmware/fdt` (a copy of the blob the bootloader passed to the kernel, which
+may have patched it first), after checking its magic and size, or the tree under `/proc/device-tree`.
+The filesystem switches do not apply to it. Not yet validated on the goggles.
+
 Before it writes anything it checks that an SD card is mounted at `/mnt/media_rw/sdcard0` (in
 `/proc/mounts`, a filesystem of its own, not read-only), creates `dump/` if it is missing, and
 compares the card's free space with the size of the dump. Where the card's filesystem ends a
@@ -57,7 +62,7 @@ Dump) has the details. One dump runs at a time; another press while it runs is i
 
 ## What it touches
 
-- Reads only: for **kernel**, the VMCOREINFO note and the kernel image in `/dev/mem` (the ranges
+- Reads only: for **dtb**, `/sys/firmware/fdt` or the tree under `/proc/device-tree`; for **kernel**, the VMCOREINFO note and the kernel image in `/dev/mem` (the ranges
   above, nothing else), and the device tree under `/proc/device-tree`.
 - Reads only: the source filesystems above (`contract.json` `dump`: `root`, `exclude`, and the
   switches' mount points and defaults in `fs_*`, the same as `mod.json` `config`), each
