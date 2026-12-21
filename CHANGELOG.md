@@ -1,3 +1,7 @@
+# 1.3.0
+
+- Added the info button: runs a fixed list of read-only commands (mount, getprop, ps, df, logcat, dmesg, /proc files, ...) and writes each output to its own `.txt` file
+
 # 1.2.0
 
 - Added the dtb button: dumps the running device tree to `dtb.bin` (`/sys/firmware/fdt`), or to `devicetree.tar` of `/proc/device-tree` where the kernel has no blob

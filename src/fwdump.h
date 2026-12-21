@@ -59,6 +59,10 @@ int fw_kernel_dump(const fw_kernel *k, const char *dir, const char *file, uint64
 /* dtb.c: the device tree as a flattened blob, else as a tar of its tree; file receives the name written */
 int fw_dtb_dump(const char *dir, uint64_t *done, int *unreadable, char *file, size_t n);
 
+/* info.c: the commands of contract.json's info block, one output file each; *failed counts those that
+ * did not exit 0, index gets one line per file for info.txt */
+int fw_info_dump(const char *dir, uint64_t *done, int *failed, char *index, size_t n);
+
 /* tar.c: every source into one archive; *unreadable counts files that could not be read */
 int fw_tar_dump(const fw_source *src, int n, const char *dir, const char *file, uint64_t *done, int *unreadable);
 

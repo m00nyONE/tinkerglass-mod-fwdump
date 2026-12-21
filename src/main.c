@@ -1,4 +1,4 @@
-/* fwdump: `fwdump rootfs`, `raw`, `kernel` or `dtb`, started by the buttons on the mod's page. Checks the SD
+/* fwdump: `fwdump rootfs`, `raw`, `kernel`, `dtb` or `info`, started by the buttons on the mod's page. Checks the SD
  * card, writes dump/<date>_<kind>/ on it (README.md) and reports through run/fwdump/status and
  * dump.log. Only reads the goggles' storage. SPDX-License-Identifier: AGPL-3.0-or-later */
 #include <dirent.h>
@@ -27,7 +27,7 @@
 #endif
 
 static char g_status[PATH_MAX], g_log[PATH_MAX];
-static const char *g_label;          /* "rootFS", "raw", "kernel" or "dtb", as the buttons say */
+static const char *g_label;          /* "rootFS", "raw", "kernel", "dtb" or "info", as the buttons say */
 static uint64_t g_total;
 static int g_pct = -1;
 
@@ -353,8 +353,8 @@ static void image_name(const fw_source *s, char used[][64], int i, char *out, si
     }
 }
 
-static void write_info(const char *dir, const char *kind, const char *when, const fw_source *src, int n, const fw_kernel *kern) {
-    char path[PATH_MAX], text[4096];
+static void write_info(const char *dir, const char *kind, const char *when, const fw_source *src, int n, const char *extra) {
+    char path[PATH_MAX], text[8192];
     struct utsname u;
     if (uname(&u) < 0) memset(&u, 0, sizeof u);
     int k = snprintf(text, sizeof text, "kind=%s\ndate=%s\ntinkerglass=%s\nkernel=%s %s\n", kind, when,
@@ -363,9 +363,7 @@ static void write_info(const char *dir, const char *kind, const char *when, cons
         k += snprintf(text + k, sizeof text - k, "source=%s used=%llu%s%s%s%s size=%llu\n", src[i].mnt,
                       (unsigned long long)src[i].used, src[i].devname[0] ? " device=" : "", src[i].devname,
                       src[i].node[0] ? " node=" : "", src[i].node, (unsigned long long)src[i].size);
-    if (kern && k > 0 && (size_t)k < sizeof text)
-        k += snprintf(text + k, sizeof text - k, "image=%#llx size=%llu\n", (unsigned long long)kern->start,
-                      (unsigned long long)kern->size);
+    if (extra && k > 0 && (size_t)k < sizeof text) snprintf(text + k, sizeof text - k, "%s", extra);
     int fd = fw_join(path, sizeof path, dir, "info.txt") < 0 ? -1 : open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     if (fd < 0) return;
     if (write(fd, text, strlen(text)) < 0 || fsync(fd) < 0) fw_log("cannot write %s: %s", path, strerror(errno));
@@ -382,13 +380,13 @@ static void background(void) {
 
 int main(int argc, char **argv) {
     int raw = argc == 2 && !strcmp(argv[1], "raw"), kernel = argc == 2 && !strcmp(argv[1], "kernel");
-    int dtb = argc == 2 && !strcmp(argv[1], "dtb");
-    if (argc != 2 || (!raw && !kernel && !dtb && strcmp(argv[1], "rootfs"))) {
-        fprintf(stderr, "usage: fwdump rootfs|raw|kernel|dtb\n");
+    int dtb = argc == 2 && !strcmp(argv[1], "dtb"), info = argc == 2 && !strcmp(argv[1], "info");
+    if (argc != 2 || (!raw && !kernel && !dtb && !info && strcmp(argv[1], "rootfs"))) {
+        fprintf(stderr, "usage: fwdump rootfs|raw|kernel|dtb|info\n");
         return 2;
     }
-    const char *kind = raw ? "raw" : kernel ? "kernel" : dtb ? "dtb" : "rootfs";
-    g_label = raw ? "raw" : kernel ? "kernel" : dtb ? "dtb" : "rootFS";
+    const char *kind = raw ? "raw" : kernel ? "kernel" : dtb ? "dtb" : info ? "info" : "rootfs";
+    g_label = raw ? "raw" : kernel ? "kernel" : dtb ? "dtb" : info ? "info" : "rootFS";
     signal(SIGHUP, SIG_IGN);
     signal(SIGPIPE, SIG_IGN);
     signal(SIGXFSZ, SIG_IGN);   /* a file too large for the card: EFBIG, then the next part */
@@ -432,7 +430,9 @@ int main(int argc, char **argv) {
     int off = 0;
     int n = 0;
     fw_kernel kern = { { 0 }, 0, 0 };
-    if (dtb) {
+    if (info) {
+        g_total = (uint64_t)TG_INFO_ESTIMATE_KB << 10;   /* the outputs are small; their size is not known beforehand */
+    } else if (dtb) {
         g_total = (uint64_t)TG_DTB_ESTIMATE_KB << 10;   /* a blob is far smaller; the tree's size is not known */
     } else if (kernel) {
         if (fw_kernel_plan(&kern) < 0) return fail("Kernel not found", "Unsupported layout (see Logs)");
@@ -453,7 +453,7 @@ int main(int argc, char **argv) {
     char need[24], have[24];
     uint64_t avail = statfs(sd, &fs) == 0 ? (uint64_t)fs.f_bavail * (uint64_t)fs.f_bsize : 0;
     /* a tar holds a little more than the data: headers, and blocks of 512; an image is exact */
-    uint64_t want = g_total + (raw || kernel || dtb ? 0 : g_total / 50) + ((uint64_t)TG_DUMP_RESERVE_MB << 20);
+    uint64_t want = g_total + (raw || kernel || dtb || info ? 0 : g_total / 50) + ((uint64_t)TG_DUMP_RESERVE_MB << 20);
     human(need, sizeof need, want);
     human(have, sizeof have, avail);
     if (avail < want) {
@@ -468,13 +468,15 @@ int main(int argc, char **argv) {
         fw_log("cannot create %s: %s", work, strerror(errno));
         return fail("Cannot write the SD card", "See Logs");
     }
-    if (kernel || dtb) fw_log("%s: about %s, %s free", kind, need, have);
+    if (kernel || dtb || info) fw_log("%s: about %s, %s free", kind, need, have);
     else fw_log("%s: %d source(s), about %s, %s free", kind, n, need, have);
 
     uint64_t done = 0;
     int rc = 0, unreadable = 0;
     char dtb_file[64] = "";
-    if (dtb) rc = fw_dtb_dump(work, &done, &unreadable, dtb_file, sizeof dtb_file);
+    static char extra[6144];
+    if (info) rc = fw_info_dump(work, &done, &unreadable, extra, sizeof extra);
+    else if (dtb) rc = fw_dtb_dump(work, &done, &unreadable, dtb_file, sizeof dtb_file);
     else if (kernel) rc = fw_kernel_dump(&kern, work, TG_KERNEL_FILE, &done);
     else if (raw) {
         static char used[TG_DUMP_MAX_SOURCES][64];
@@ -484,7 +486,9 @@ int main(int argc, char **argv) {
         }
     } else rc = fw_tar_dump(src, n, work, "rootfs.tar", &done, &unreadable);
     if (dtb && !rc) fw_log("dtb: wrote %s", dtb_file);
-    if (!rc) write_info(work, kind, when, src, n, kernel ? &kern : NULL);
+    if (kernel)
+        snprintf(extra, sizeof extra, "image=%#llx size=%llu\n", (unsigned long long)kern.start, (unsigned long long)kern.size);
+    if (!rc) write_info(work, kind, when, src, n, extra);
 
     char final[PATH_MAX], name[64];
     snprintf(name, sizeof name, "%s", base);
@@ -509,9 +513,10 @@ int main(int argc, char **argv) {
 
     char detail[96], size[24];
     human(size, sizeof size, done);
-    if (unreadable) snprintf(detail, sizeof detail, TG_DUMP_DIR "/%s, %d file(s) unreadable", name, unreadable);
+    const char *bad = info ? "command(s) failed" : "file(s) unreadable";
+    if (unreadable) snprintf(detail, sizeof detail, TG_DUMP_DIR "/%s, %d %s", name, unreadable, bad);
     else snprintf(detail, sizeof detail, TG_DUMP_DIR "/%s, %s", name, size);
-    fw_log("%s: saved %s/%s (%s read, %d file(s) unreadable)", kind, dir, name, size, unreadable);
+    fw_log("%s: saved %s/%s (%s read, %d %s)", kind, dir, name, size, unreadable, bad);
     status(0, unreadable ? "amber" : "green", "Saved", detail);
     return 0;
 }
